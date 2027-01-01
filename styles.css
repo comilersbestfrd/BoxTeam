@@ -2688,3 +2688,470 @@ body.viewer-mode .brand {
     padding: 0 9px;
   }
 }
+
+/* =========================================================
+   MATCH TOSS (BAT / BOWL) ON SUMMARY SCREEN
+========================================================= */
+.summary-tags-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.summary-tags-row .summary-tag {
+  margin-bottom: 0;
+}
+
+.summary-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 209, 102, 0.16);
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  color: var(--gold);
+  animation: chipPop 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.summary-role-badge.role-bat {
+  background: rgba(184, 255, 46, 0.16);
+  border-color: rgba(184, 255, 46, 0.5);
+  color: var(--volt);
+}
+
+.summary-role-badge.role-bowl {
+  background: rgba(255, 77, 109, 0.16);
+  border-color: rgba(255, 77, 109, 0.5);
+  color: #ff8fa3;
+}
+
+.match-toss-card {
+  max-width: 920px;
+  margin: 0 auto 28px;
+  padding: 28px 24px;
+  text-align: center;
+  border-color: rgba(255, 209, 102, 0.28);
+  background: linear-gradient(180deg, rgba(255, 209, 102, 0.06) 0%, var(--bg-elev) 48%);
+}
+
+.match-toss-head {
+  margin-bottom: 22px;
+}
+
+.match-toss-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  font-weight: 800;
+  margin: 6px 0 6px;
+}
+
+.match-toss-sub {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.match-toss-arena {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 20px;
+  max-width: 720px;
+  margin: 0 auto 18px;
+}
+
+.toss-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  transition: all 0.25s ease;
+}
+
+.toss-side.winner.toss-side-volt {
+  border-color: var(--volt);
+  background: var(--volt-dim);
+  box-shadow: 0 0 30px rgba(184, 255, 46, 0.2);
+  transform: scale(1.03);
+}
+
+.toss-side.winner.toss-side-blaze {
+  border-color: var(--blaze);
+  background: var(--blaze-dim);
+  box-shadow: 0 0 30px rgba(255, 77, 109, 0.22);
+  transform: scale(1.03);
+}
+
+.toss-cap {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.toss-team {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.match-coin-stage {
+  padding: 10px 6px 4px;
+}
+
+.match-coin-wrapper {
+  width: 148px;
+  height: 148px;
+}
+
+.match-coin-wrapper .coin-face-init {
+  font-size: 2.35rem;
+}
+
+.match-coin-wrapper .coin-face-label {
+  font-size: 0.62rem;
+}
+
+.match-coin-wrapper .coin-face-sub {
+  font-size: 0.62rem;
+  max-width: 90px;
+}
+
+.match-coin-shadow {
+  width: 104px;
+  height: 14px;
+  margin-top: 14px;
+}
+
+.match-toss-result {
+  max-width: 520px;
+  margin: 8px auto 16px;
+  padding: 14px 20px;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  animation: chipPop 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.match-toss-result.volt {
+  border-color: var(--volt);
+  background: var(--volt-dim);
+}
+
+.match-toss-result.blaze {
+  border-color: var(--blaze);
+  background: var(--blaze-dim);
+}
+
+.match-toss-choices {
+  margin: 14px auto 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.toss-choice-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.toss-choice-btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.toss-choice-btns .btn.selected {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+  transform: scale(1.04);
+}
+
+.match-toss-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+/* Hide interactive toss controls for read-only viewers */
+body.viewer-mode #matchTossChoiceWrap,
+body.viewer-mode #flipMatchTossBtn,
+body.viewer-mode .match-toss-actions {
+  display: none !important;
+}
+
+@media (max-width: 760px) {
+  .match-toss-arena {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .match-coin-wrapper {
+    width: 132px;
+    height: 132px;
+  }
+}
+
+/* =========================================================
+   BOX LOBBY (CREATE / JOIN ROOM) & LIVE SHARE MODAL
+========================================================= */
+.lobby-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 22px;
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+.lobby-card {
+  padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lobby-card-host {
+  border-color: rgba(184, 255, 46, 0.35);
+  background: linear-gradient(165deg, rgba(184, 255, 46, 0.08) 0%, var(--bg-elev) 50%);
+}
+
+.lobby-card-viewer {
+  border-color: rgba(255, 209, 102, 0.32);
+  background: linear-gradient(165deg, rgba(255, 209, 102, 0.07) 0%, var(--bg-elev) 50%);
+}
+
+.lobby-pill {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+}
+
+.pill-volt {
+  background: var(--volt-dim);
+  color: var(--volt);
+  border: 1px solid rgba(184, 255, 46, 0.32);
+}
+
+.pill-gold {
+  background: var(--gold-dim);
+  color: var(--gold);
+  border: 1px solid rgba(255, 209, 102, 0.35);
+}
+
+.lobby-card-title {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.lobby-card-desc {
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.lobby-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: auto;
+}
+
+.lobby-btn {
+  width: 100%;
+}
+
+.box-code-input {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.lobby-resume-btn {
+  width: 100%;
+  margin-top: 2px;
+}
+
+/* Active Box Strip inside Roster */
+.active-box-strip {
+  max-width: 820px;
+  margin: 0 auto 20px;
+  padding: 10px 14px;
+  border-radius: var(--radius-full);
+  background: rgba(184, 255, 46, 0.08);
+  border: 1px solid rgba(184, 255, 46, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.active-box-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 4px;
+}
+
+.active-box-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.active-box-code {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--volt);
+  border: 1px solid rgba(184, 255, 46, 0.32);
+}
+
+.active-box-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Header Watcher Count Pill */
+.host-watcher-pill {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--volt);
+  color: #080c02;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  margin-left: 2px;
+}
+
+/* Box Share Modal */
+.box-share-modal {
+  max-width: 520px;
+}
+
+.box-code-display {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px dashed rgba(184, 255, 46, 0.38);
+  margin: 14px 0 16px;
+}
+
+.box-code-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-dim);
+}
+
+.box-code-big {
+  font-family: var(--font-mono);
+  font-size: 2.1rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--volt);
+}
+
+.box-conn-status {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.box-conn-status.online {
+  color: #4ade80;
+}
+
+.box-conn-status.error {
+  color: var(--blaze);
+}
+
+.share-url-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.share-url-field {
+  height: 46px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--volt);
+}
+
+.modal-footer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  padding: 8px 2px;
+}
+
+.text-gold {
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.modal-note {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+  margin-top: 6px;
+}
+
+/* Hide host-only lobby / box strip controls in viewer mode */
+body.viewer-mode #view-lobby,
+body.viewer-mode #activeBoxStrip,
+body.viewer-mode #copyViewerUrlBtn {
+  display: none !important;
+}
+
+@media (max-width: 780px) {
+  .lobby-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .share-url-row {
+    flex-direction: column;
+  }
+}

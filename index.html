@@ -7,7 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=8" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body data-mood="neutral">
   <!-- Kinetic cyber-stadium ambient backdrop -->
@@ -73,12 +74,13 @@
             <span class="viewer-live-dot"></span>
             <span id="viewerLiveText">LIVE VIEWER</span>
           </span>
-          <button type="button" class="chip-btn share-viewer-btn" id="copyViewerUrlBtn" title="Copy live Viewer URL">
+          <button type="button" class="chip-btn share-viewer-btn" id="copyViewerUrlBtn" title="Share live Viewer link & Box code">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
               <circle cx="12" cy="12" r="3"></circle>
             </svg>
-            <span>Viewer Link</span>
+            <span id="viewerLinkBtnLabel">Viewer Link</span>
+            <span class="host-watcher-pill hidden" id="hostWatcherCount">0</span>
           </button>
           <button type="button" class="icon-btn" id="soundToggleBtn" aria-label="Toggle sound effects" title="Toggle sound">
             <svg id="soundOnIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -106,9 +108,84 @@
     <main class="main-stage">
 
       <!-- =====================================
+           STAGE 0: CREATE OR JOIN A BOX (LOBBY)
+      ====================================== -->
+      <section id="view-lobby" class="view" aria-labelledby="lobbyHeading">
+        <div class="hero-header">
+          <div class="eyebrow">
+            <span class="pulse-dot dot-gold"></span>
+            <span>LIVE BOX ARENA</span>
+          </div>
+          <h1 id="lobbyHeading" class="hero-title">
+            Create Your Box.<br />
+            <span class="gradient-text">Stream It Live.</span>
+          </h1>
+          <p class="hero-subtitle">
+            First create a private <strong>Box Room</strong> to unlock your live viewer link. Only you control the draft — friends join read-only from anywhere.
+          </p>
+        </div>
+
+        <div class="lobby-grid">
+          <!-- Create Box (Host) -->
+          <article class="lobby-card panel lobby-card-host">
+            <span class="lobby-pill pill-volt">HOST • FULL CONTROL</span>
+            <h2 class="lobby-card-title">Create a New Box</h2>
+            <p class="lobby-card-desc">Start a fresh room, get a live viewer URL for your friends, then add players & run the draft.</p>
+            <form id="createBoxForm" class="lobby-form" autocomplete="off">
+              <input
+                type="text"
+                id="boxNameInput"
+                class="player-input"
+                placeholder="Box name (optional, e.g. Sunday Turf)"
+                maxlength="32"
+                aria-label="Box name"
+              />
+              <button type="submit" class="btn btn-volt btn-lg lobby-btn">
+                <span>⚡ Create Box & Start</span>
+              </button>
+            </form>
+            <button type="button" class="btn btn-ghost lobby-resume-btn hidden" id="resumeBoxBtn">
+              Resume Existing Box (<span id="resumeBoxCode">------</span>)
+            </button>
+          </article>
+
+          <!-- Join Box (Viewer) -->
+          <article class="lobby-card panel lobby-card-viewer">
+            <span class="lobby-pill pill-gold">VIEWER • READ ONLY</span>
+            <h2 class="lobby-card-title">Watch a Live Box</h2>
+            <p class="lobby-card-desc">Have a Box Code from your host? Enter it below to watch captains, coin flip, and picks live.</p>
+            <form id="joinBoxForm" class="lobby-form" autocomplete="off">
+              <input
+                type="text"
+                id="joinBoxCodeInput"
+                class="player-input box-code-input"
+                placeholder="Enter Box Code (e.g. K7M4P9)"
+                maxlength="12"
+                aria-label="Box code"
+              />
+              <button type="submit" class="btn btn-gold btn-lg lobby-btn">
+                <span>👁 Watch Live</span>
+              </button>
+            </form>
+          </article>
+        </div>
+      </section>
+
+      <!-- =====================================
            STAGE 1: ROSTER / ADD PLAYERS
       ====================================== -->
       <section id="view-roster" class="view active" aria-labelledby="rosterHeading">
+        <div class="active-box-strip hidden" id="activeBoxStrip">
+          <div class="active-box-meta">
+            <span class="viewer-live-dot"></span>
+            <span class="active-box-name" id="activeBoxNameLabel">BOX ROOM</span>
+            <span class="active-box-code" id="activeBoxCodeLabel">------</span>
+          </div>
+          <div class="active-box-actions">
+            <button type="button" class="chip-btn" id="openBoxShareBtn">Share Viewer Link</button>
+            <button type="button" class="chip-btn chip-btn-ghost" id="switchBoxBtn">New Box</button>
+          </div>
+        </div>
         <div class="hero-header">
           <div class="eyebrow">
             <span class="pulse-dot"></span>
@@ -439,7 +516,10 @@
             <div class="card-holo" aria-hidden="true"></div>
             <div class="summary-card-head">
               <div>
-                <span class="summary-tag tag-volt">FIRST PICK? <span id="sumFirstA">NO</span></span>
+                <div class="summary-tags-row">
+                  <span class="summary-tag tag-volt">FIRST PICK? <span id="sumFirstA">NO</span></span>
+                  <span class="summary-role-badge hidden" id="sumRoleA"></span>
+                </div>
                 <h3 class="summary-team-name" id="sumTeamNameA">TEAM VOLT</h3>
               </div>
               <div class="summary-total" id="sumCountA">5</div>
@@ -456,7 +536,10 @@
             <div class="card-holo" aria-hidden="true"></div>
             <div class="summary-card-head">
               <div>
-                <span class="summary-tag tag-blaze">FIRST PICK? <span id="sumFirstB">NO</span></span>
+                <div class="summary-tags-row">
+                  <span class="summary-tag tag-blaze">FIRST PICK? <span id="sumFirstB">NO</span></span>
+                  <span class="summary-role-badge hidden" id="sumRoleB"></span>
+                </div>
                 <h3 class="summary-team-name" id="sumTeamNameB">TEAM BLAZE</h3>
               </div>
               <div class="summary-total" id="sumCountB">5</div>
@@ -464,6 +547,74 @@
             <ul class="summary-roster" id="sumListB"></ul>
           </article>
         </div>
+
+        <!-- Match Toss: Bat / Bowl (Keeps current lineup intact!) -->
+        <section class="match-toss-card panel" id="matchTossCard" aria-labelledby="matchTossHeading">
+          <div class="match-toss-head">
+            <span class="eyebrow"><span class="pulse-dot dot-gold"></span><span>MATCH TOSS • BAT OR BOWL</span></span>
+            <h3 id="matchTossHeading" class="match-toss-title">Who Bats Or Bowls First?</h3>
+            <p class="match-toss-sub">Flip a fresh toss without touching your current lineup.</p>
+          </div>
+
+          <div class="match-toss-arena">
+            <div class="toss-side toss-side-volt" id="matchTossSideA">
+              <span class="side-pill">HEADS</span>
+              <span class="toss-cap" id="matchTossCapA">—</span>
+              <span class="toss-team" id="matchTossTeamA">TEAM VOLT</span>
+            </div>
+
+            <div class="coin-stage match-coin-stage">
+              <div class="coin-wrapper match-coin-wrapper" id="matchCoinWrapper">
+                <div class="coin" id="matchCoinElement">
+                  <div class="coin-face coin-heads">
+                    <div class="coin-inner-ring">
+                      <span class="coin-face-label">HEADS</span>
+                      <span class="coin-face-init" id="matchCoinHeadInit">A</span>
+                      <span class="coin-face-sub" id="matchCoinHeadSub">VOLT</span>
+                    </div>
+                  </div>
+                  <div class="coin-face coin-tails">
+                    <div class="coin-inner-ring">
+                      <span class="coin-face-label">TAILS</span>
+                      <span class="coin-face-init" id="matchCoinTailInit">B</span>
+                      <span class="coin-face-sub" id="matchCoinTailSub">BLAZE</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="coin-shadow match-coin-shadow" id="matchCoinShadow"></div>
+            </div>
+
+            <div class="toss-side toss-side-blaze" id="matchTossSideB">
+              <span class="side-pill">TAILS</span>
+              <span class="toss-cap" id="matchTossCapB">—</span>
+              <span class="toss-team" id="matchTossTeamB">TEAM BLAZE</span>
+            </div>
+          </div>
+
+          <div id="matchTossResult" class="match-toss-result hidden" role="status" aria-live="polite">
+            <span class="result-kicker" id="matchTossKicker">TOSS RESULT</span>
+            <span class="result-main" id="matchTossMain">—</span>
+          </div>
+
+          <div id="matchTossChoiceWrap" class="match-toss-choices hidden">
+            <span class="toss-choice-label" id="matchTossChoiceLabel">Choose to Bat or Bowl first:</span>
+            <div class="toss-choice-btns">
+              <button type="button" class="btn btn-volt btn-lg" id="chooseBatBtn">🏏 Bat First</button>
+              <button type="button" class="btn btn-blaze btn-lg" id="chooseBowlBtn">🎯 Bowl First</button>
+            </div>
+          </div>
+
+          <div class="match-toss-actions">
+            <button type="button" class="btn btn-gold btn-lg" id="flipMatchTossBtn">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M12 7v10M9.5 9.5h5M9.5 14.5h5"></path>
+              </svg>
+              <span id="flipMatchTossLabel">Flip Toss (Bat / Bowl)</span>
+            </button>
+          </div>
+        </section>
 
         <div class="stage-actions summary-actions">
           <button type="button" class="btn btn-volt btn-lg" id="copyTeamsBtn">
@@ -523,6 +674,49 @@
     </div>
   </div>
 
-  <script src="app.js?v=6"></script>
+  <!-- Box Share Modal (Host Viewer Access) -->
+  <div id="boxShareModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="boxShareTitle">
+    <div class="modal-card panel box-share-modal">
+      <div class="modal-head">
+        <h3 id="boxShareTitle">⚡ Box Ready — Share Live</h3>
+        <button type="button" class="icon-btn" id="closeBoxShareBtn" aria-label="Close share modal">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-sub" id="boxShareSub">
+        Share this link with friends so they can watch your draft live in <strong>read-only viewer mode</strong>.
+      </p>
+
+      <div class="box-code-display">
+        <span class="box-code-kicker">BOX CODE</span>
+        <span class="box-code-big" id="modalBoxCode">------</span>
+        <span class="box-conn-status" id="hostPeerStatus">● Connecting live room...</span>
+      </div>
+
+      <div class="share-url-row">
+        <input type="text" id="modalViewerUrlInput" class="player-input share-url-field" readonly aria-label="Viewer link" />
+        <button type="button" class="btn btn-volt" id="modalCopyLinkBtn">Copy Link</button>
+      </div>
+
+      <div class="modal-footer-meta">
+        <span><strong id="modalWatchersCount">0</strong> viewer(s) connected</span>
+        <span class="text-gold">🔒 Only host can edit</span>
+      </div>
+
+      <p class="modal-note">
+        Keep this tab open while friends watch live (peer-to-peer sync directly from your browser).
+      </p>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="modalNewBoxBtn">Create New Box</button>
+        <button type="button" class="btn btn-primary" id="modalStartDraftBtn">Start Adding Players →</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=8"></script>
 </body>
 </html>

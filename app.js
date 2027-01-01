@@ -19,9 +19,13 @@
 
   // ---------- Default State ----------
   const defaultState = () => ({
-    step: 'roster',          // roster | captains | coin | draft | summary
+    step: 'lobby',           // lobby | roster | captains | coin | draft | summary
     draftMode: 'standard',   // standard (A-B-A-B) | snake (A-B-B-A)
     soundEnabled: true,
+    box: {                   // Private room for Netlify/P2P live viewer sync
+      code: null,            // e.g. 'K7M4P9'
+      name: ''               // optional friendly name
+    },
     players: [],             // Array of { id, name, color }
     teamNames: { A: 'TEAM VOLT', B: 'TEAM BLAZE' },
     captains: { A: null, B: null }, // player objects
@@ -30,24 +34,208 @@
     pool: [],                // remaining players
     teams: { A: [], B: [] }, // drafted players (excluding captain)
     pickIndex: 0,
-    totalPicks: 0
+    totalPicks: 0,
+    matchToss: {             // independent Bat/Bowl toss (keeps lineup intact!)
+      winner: null,          // 'A' | 'B' | null
+      decision: null,        // 'BAT' | 'BOWL' | null
+      rotation: 0
+    }
   });
 
   let state = loadState();
   let isAnimating = false;
   let autoDraftActive = false;
 
-  // ---------- Live Viewer / Broadcast Mode ----------
+  // ---------- Live Viewer / Broadcast Mode (PeerJS + Local SSE) ----------
+  const urlParams = new URLSearchParams(window.location.search);
+  const URL_BOX_CODE = (urlParams.get('box') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   const IS_VIEWER =
     /^\/(viewer|watch)\/?$/i.test(window.location.pathname) ||
-    new URLSearchParams(window.location.search).get('mode') === 'viewer';
+    urlParams.get('mode') === 'viewer';
   let lastFxId = null;
   let broadcastTimer = null;
   let pendingFx = null;
 
+  // PeerJS (WebRTC P2P — works directly on static Netlify with zero backend!)
+  const PEER_PREFIX = 'boxteam-draft-';
+  let hostPeer = null;
+  let hostConnections = new Set();
+  let viewerPeer = null;
+  let viewerConn = null;
+  let viewerReconnectTimer = null;
+
+  function generateBoxCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 6; i++) {
+      out += chars[randomInt(chars.length)];
+    }
+    return out;
+  }
+
+  function getViewerShareUrl(code = state.box?.code) {
+    const base = window.location.origin + window.location.pathname.replace(/\/(viewer|watch)\/?$/i, '/');
+    if (code) return `${base}?box=${encodeURIComponent(code)}&mode=viewer`;
+    return `${base}viewer`;
+  }
+
+  function updateHostWatcherUI() {
+    const count = hostConnections.size;
+    if (els.hostWatcherCount) {
+      els.hostWatcherCount.textContent = String(count);
+      els.hostWatcherCount.classList.toggle('hidden', count === 0 && !state.box?.code);
+    }
+    if (els.modalWatchersCount) {
+      els.modalWatchersCount.textContent = String(count);
+    }
+  }
+
+  function setHostPeerStatus(text, cls = '') {
+    if (!els.hostPeerStatus) return;
+    els.hostPeerStatus.textContent = text;
+    els.hostPeerStatus.className = 'box-conn-status' + (cls ? ` ${cls}` : '');
+  }
+
+  function destroyHostPeer() {
+    hostConnections.forEach((c) => {
+      try { c.close(); } catch (_) {}
+    });
+    hostConnections.clear();
+    if (hostPeer) {
+      try { hostPeer.destroy(); } catch (_) {}
+      hostPeer = null;
+    }
+    updateHostWatcherUI();
+  }
+
+  function initHostPeer(code) {
+    if (IS_VIEWER || !code) return;
+    if (typeof window.Peer !== 'function') {
+      // PeerJS CDN may still be loading (defer)
+      setHostPeerStatus('● Loading live room engine...');
+      setTimeout(() => {
+        if (state.box?.code === code && !hostPeer) initHostPeer(code);
+      }, 400);
+      return;
+    }
+
+    destroyHostPeer();
+    setHostPeerStatus('● Connecting live room...');
+    const peerId = `${PEER_PREFIX}${code}`;
+    try {
+      hostPeer = new window.Peer(peerId);
+    } catch (_) {
+      setHostPeerStatus('● Live P2P unavailable in this browser', 'error');
+      return;
+    }
+
+    hostPeer.on('open', () => {
+      setHostPeerStatus('● Live room online — ready for viewers', 'online');
+      updateHostWatcherUI();
+    });
+
+    hostPeer.on('connection', (conn) => {
+      conn.on('open', () => {
+        hostConnections.add(conn);
+        updateHostWatcherUI();
+        // Send immediate snapshot so newly joined viewer sees exact current state
+        try {
+          conn.send({ state, fx: null });
+        } catch (_) {}
+      });
+      conn.on('close', () => {
+        hostConnections.delete(conn);
+        updateHostWatcherUI();
+      });
+      conn.on('error', () => {
+        hostConnections.delete(conn);
+        updateHostWatcherUI();
+      });
+    });
+
+    hostPeer.on('error', (err) => {
+      if (err && err.type === 'unavailable-id') {
+        setHostPeerStatus('● Box code already open in another tab', 'error');
+      } else {
+        setHostPeerStatus('● Reconnecting live room...', 'error');
+      }
+    });
+  }
+
+  function sendToPeerViewers(payload) {
+    if (!hostConnections.size) return;
+    hostConnections.forEach((conn) => {
+      if (conn.open) {
+        try {
+          conn.send(payload);
+        } catch (_) {}
+      }
+    });
+  }
+
+  function connectViewerPeer(code) {
+    const badge = document.getElementById('viewerLiveBadge');
+    const text = document.getElementById('viewerLiveText');
+    if (badge) badge.classList.remove('hidden');
+
+    const setConn = (ok, label) => {
+      if (!badge || !text) return;
+      badge.classList.toggle('connected', ok);
+      text.textContent = label || (ok ? `LIVE • ${code}` : 'CONNECTING...');
+    };
+
+    if (typeof window.Peer !== 'function') {
+      setConn(false, 'LOADING...');
+      setTimeout(() => connectViewerPeer(code), 350);
+      return;
+    }
+
+    clearTimeout(viewerReconnectTimer);
+    if (viewerPeer) {
+      try { viewerPeer.destroy(); } catch (_) {}
+      viewerPeer = null;
+    }
+
+    setConn(false, `JOINING ${code}...`);
+    viewerPeer = new window.Peer();
+
+    viewerPeer.on('open', () => {
+      viewerConn = viewerPeer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
+
+      viewerConn.on('open', () => {
+        setConn(true, `LIVE • ${code}`);
+        showToast(`Connected to Box ${code} (View Only)!`);
+      });
+
+      viewerConn.on('data', (payload) => {
+        setConn(true, `LIVE • ${code}`);
+        if (payload?.fx?.id && lastFxId === null && !state.players?.length) {
+          lastFxId = payload.fx.id;
+        }
+        applyViewerPayload(payload);
+      });
+
+      viewerConn.on('close', () => {
+        setConn(false, 'RECONNECTING...');
+        viewerReconnectTimer = setTimeout(() => connectViewerPeer(code), 2500);
+      });
+
+      viewerConn.on('error', () => {
+        setConn(false, 'WAITING HOST...');
+      });
+    });
+
+    viewerPeer.on('error', () => {
+      setConn(false, 'WAITING HOST...');
+      viewerReconnectTimer = setTimeout(() => connectViewerPeer(code), 3500);
+    });
+  }
+
   if (IS_VIEWER) {
     document.body.classList.add('viewer-mode');
-    document.title = 'BOX DRAFT — LIVE VIEWER';
+    document.title = URL_BOX_CODE
+      ? `BOX DRAFT — Live Box ${URL_BOX_CODE}`
+      : 'BOX DRAFT — LIVE VIEWER';
   }
 
   function broadcastState(fx = null) {
@@ -62,11 +250,18 @@
     broadcastTimer = setTimeout(() => {
       const payload = { state, fx: pendingFx };
       pendingFx = null;
-      fetch('/api/state', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      }).catch(() => {});
+
+      // 1) Push live over PeerJS WebRTC (works on Netlify & across internet!)
+      sendToPeerViewers(payload);
+
+      // 2) Also push to local Python server if running locally
+      if (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost' || window.location.protocol === 'http:') {
+        fetch('/api/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).catch(() => {});
+      }
     }, fx ? 0 : 80);
   }
 
@@ -79,14 +274,24 @@
       ...payload.state,
       teamNames: { ...defaultState().teamNames, ...(payload.state.teamNames || {}) },
       captains: { ...defaultState().captains, ...(payload.state.captains || {}) },
-      teams: { A: payload.state.teams?.A || [], B: payload.state.teams?.B || [] }
+      teams: { A: payload.state.teams?.A || [], B: payload.state.teams?.B || [] },
+      matchToss: { ...defaultState().matchToss, ...(payload.state.matchToss || {}) }
     };
     render();
 
     const fx = payload.fx;
     if (fx && fx.id && fx.id !== lastFxId) {
       lastFxId = fx.id;
-      if (fx.type === 'captain_lock') {
+      if (fx.type === 'match_toss_result' || fx.type === 'match_toss_decision') {
+        const theme = fx.theme || 'gold';
+        sfx.slam();
+        sfx.reveal(theme === 'volt');
+        triggerFlash(theme);
+        triggerShockwave(theme);
+        triggerShake();
+        showHypeCallout(fx.text || 'MATCH TOSS!', theme);
+        launchConfetti(80, theme === 'volt' ? ['#b8ff2e', '#ffffff', '#ffd166'] : ['#ff4d6d', '#ffffff', '#ffd166']);
+      } else if (fx.type === 'captain_lock') {
         sfx.slam();
         sfx.lock();
         triggerFlash('gold');
@@ -139,6 +344,11 @@
   }
 
   function connectViewerStream() {
+    if (URL_BOX_CODE) {
+      connectViewerPeer(URL_BOX_CODE);
+      return;
+    }
+
     const badge = document.getElementById('viewerLiveBadge');
     const text = document.getElementById('viewerLiveText');
     if (badge) badge.classList.remove('hidden');
@@ -233,7 +443,9 @@
         ...parsed,
         teamNames: { ...defaultState().teamNames, ...(parsed.teamNames || {}) },
         captains: { ...defaultState().captains, ...(parsed.captains || {}) },
-        teams: { A: parsed.teams?.A || [], B: parsed.teams?.B || [] }
+        teams: { A: parsed.teams?.A || [], B: parsed.teams?.B || [] },
+        matchToss: { ...defaultState().matchToss, ...(parsed.matchToss || {}) },
+        box: { ...defaultState().box, ...(parsed.box || {}) }
       };
     } catch (_) {
       return defaultState();
@@ -590,12 +802,35 @@
     brandHomeBtn: document.getElementById('brandHomeBtn'),
     stepPills: Array.from(document.querySelectorAll('.step-pill')),
     views: {
+      lobby: document.getElementById('view-lobby'),
       roster: document.getElementById('view-roster'),
       captains: document.getElementById('view-captains'),
       coin: document.getElementById('view-coin'),
       draft: document.getElementById('view-draft'),
       summary: document.getElementById('view-summary')
     },
+    // Lobby & Box Share Modal
+    createBoxForm: document.getElementById('createBoxForm'),
+    boxNameInput: document.getElementById('boxNameInput'),
+    resumeBoxBtn: document.getElementById('resumeBoxBtn'),
+    resumeBoxCode: document.getElementById('resumeBoxCode'),
+    joinBoxForm: document.getElementById('joinBoxForm'),
+    joinBoxCodeInput: document.getElementById('joinBoxCodeInput'),
+    activeBoxStrip: document.getElementById('activeBoxStrip'),
+    activeBoxNameLabel: document.getElementById('activeBoxNameLabel'),
+    activeBoxCodeLabel: document.getElementById('activeBoxCodeLabel'),
+    openBoxShareBtn: document.getElementById('openBoxShareBtn'),
+    switchBoxBtn: document.getElementById('switchBoxBtn'),
+    hostWatcherCount: document.getElementById('hostWatcherCount'),
+    boxShareModal: document.getElementById('boxShareModal'),
+    closeBoxShareBtn: document.getElementById('closeBoxShareBtn'),
+    modalBoxCode: document.getElementById('modalBoxCode'),
+    hostPeerStatus: document.getElementById('hostPeerStatus'),
+    modalViewerUrlInput: document.getElementById('modalViewerUrlInput'),
+    modalCopyLinkBtn: document.getElementById('modalCopyLinkBtn'),
+    modalWatchersCount: document.getElementById('modalWatchersCount'),
+    modalNewBoxBtn: document.getElementById('modalNewBoxBtn'),
+    modalStartDraftBtn: document.getElementById('modalStartDraftBtn'),
     soundToggleBtn: document.getElementById('soundToggleBtn'),
     soundOnIcon: document.getElementById('soundOnIcon'),
     soundOffIcon: document.getElementById('soundOffIcon'),
@@ -682,6 +917,8 @@
     // Summary
     sumFirstA: document.getElementById('sumFirstA'),
     sumFirstB: document.getElementById('sumFirstB'),
+    sumRoleA: document.getElementById('sumRoleA'),
+    sumRoleB: document.getElementById('sumRoleB'),
     sumTeamNameA: document.getElementById('sumTeamNameA'),
     sumTeamNameB: document.getElementById('sumTeamNameB'),
     sumCountA: document.getElementById('sumCountA'),
@@ -692,6 +929,30 @@
     reDraftSameCaptainsBtn: document.getElementById('reDraftSameCaptainsBtn'),
     newCaptainsSamePlayersBtn: document.getElementById('newCaptainsSamePlayersBtn'),
     editRosterBtn: document.getElementById('editRosterBtn'),
+
+    // Match Toss (Bat / Bowl)
+    matchTossSideA: document.getElementById('matchTossSideA'),
+    matchTossSideB: document.getElementById('matchTossSideB'),
+    matchTossCapA: document.getElementById('matchTossCapA'),
+    matchTossCapB: document.getElementById('matchTossCapB'),
+    matchTossTeamA: document.getElementById('matchTossTeamA'),
+    matchTossTeamB: document.getElementById('matchTossTeamB'),
+    matchCoinWrapper: document.getElementById('matchCoinWrapper'),
+    matchCoinElement: document.getElementById('matchCoinElement'),
+    matchCoinShadow: document.getElementById('matchCoinShadow'),
+    matchCoinHeadInit: document.getElementById('matchCoinHeadInit'),
+    matchCoinHeadSub: document.getElementById('matchCoinHeadSub'),
+    matchCoinTailInit: document.getElementById('matchCoinTailInit'),
+    matchCoinTailSub: document.getElementById('matchCoinTailSub'),
+    matchTossResult: document.getElementById('matchTossResult'),
+    matchTossKicker: document.getElementById('matchTossKicker'),
+    matchTossMain: document.getElementById('matchTossMain'),
+    matchTossChoiceWrap: document.getElementById('matchTossChoiceWrap'),
+    matchTossChoiceLabel: document.getElementById('matchTossChoiceLabel'),
+    chooseBatBtn: document.getElementById('chooseBatBtn'),
+    chooseBowlBtn: document.getElementById('chooseBowlBtn'),
+    flipMatchTossBtn: document.getElementById('flipMatchTossBtn'),
+    flipMatchTossLabel: document.getElementById('flipMatchTossLabel'),
 
     // Bulk modal
     bulkModal: document.getElementById('bulkModal'),
@@ -728,7 +989,8 @@
   const STEP_ORDER = ['roster', 'captains', 'coin', 'draft', 'summary'];
 
   function isStepUnlocked(step) {
-    if (step === 'roster') return true;
+    if (step === 'lobby') return true;
+    if (step === 'roster') return IS_VIEWER || Boolean(state.box?.code) || state.players.length > 0;
     if (step === 'captains') return state.players.length >= 4;
     if (step === 'coin') return Boolean(state.captains.A && state.captains.B);
     if (step === 'draft') return Boolean(state.captains.A && state.captains.B && state.firstTurn);
@@ -741,7 +1003,7 @@
   function goToStep(step) {
     if (isAnimating) return;
     if (!isStepUnlocked(step)) {
-      step = 'roster';
+      step = state.box?.code ? 'roster' : 'lobby';
     }
     state.step = step;
     saveState();
@@ -767,8 +1029,27 @@
 
     // Active view
     Object.entries(els.views).forEach(([key, el]) => {
-      el.classList.toggle('active', key === state.step);
+      if (el) el.classList.toggle('active', key === state.step);
     });
+
+    // Active box strip & resume button
+    const hasBox = Boolean(state.box?.code);
+    if (els.activeBoxStrip) {
+      els.activeBoxStrip.classList.toggle('hidden', IS_VIEWER || !hasBox);
+      if (hasBox) {
+        els.activeBoxNameLabel.textContent = state.box.name || 'BOX ROOM';
+        els.activeBoxCodeLabel.textContent = state.box.code;
+      }
+    }
+    if (els.resumeBoxBtn) {
+      els.resumeBoxBtn.classList.toggle('hidden', !hasBox);
+      if (hasBox && els.resumeBoxCode) els.resumeBoxCode.textContent = state.box.code;
+    }
+    if (els.modalBoxCode && hasBox) {
+      els.modalBoxCode.textContent = state.box.code;
+      els.modalViewerUrlInput.value = getViewerShareUrl(state.box.code);
+    }
+    updateHostWatcherUI();
 
     // Dynamic stadium mood
     if (state.step === 'draft' && state.pool.length > 0) {
@@ -976,6 +1257,13 @@
       : `<span class="hint-text">Everyone has been drafted! 🎉</span>`;
   }
 
+  function getTeamMatchRole(teamKey) {
+    const t = state.matchToss;
+    if (!t || !t.winner || !t.decision) return null;
+    if (t.winner === teamKey) return t.decision; // 'BAT' or 'BOWL'
+    return t.decision === 'BAT' ? 'BOWL' : 'BAT';
+  }
+
   function renderSummary() {
     els.sumTeamNameA.textContent = state.teamNames.A;
     els.sumTeamNameB.textContent = state.teamNames.B;
@@ -986,6 +1274,62 @@
 
     renderTeamList(els.sumListA, state.captains.A, state.teams.A);
     renderTeamList(els.sumListB, state.captains.B, state.teams.B);
+
+    // Role badges (Bat First / Bowl First)
+    const roleA = getTeamMatchRole('A');
+    const roleB = getTeamMatchRole('B');
+    if (els.sumRoleA) {
+      els.sumRoleA.classList.toggle('hidden', !roleA);
+      els.sumRoleA.classList.toggle('role-bat', roleA === 'BAT');
+      els.sumRoleA.classList.toggle('role-bowl', roleA === 'BOWL');
+      els.sumRoleA.textContent = roleA === 'BAT' ? '🏏 BAT FIRST' : (roleA === 'BOWL' ? '🎯 BOWL FIRST' : '');
+    }
+    if (els.sumRoleB) {
+      els.sumRoleB.classList.toggle('hidden', !roleB);
+      els.sumRoleB.classList.toggle('role-bat', roleB === 'BAT');
+      els.sumRoleB.classList.toggle('role-bowl', roleB === 'BOWL');
+      els.sumRoleB.textContent = roleB === 'BAT' ? '🏏 BAT FIRST' : (roleB === 'BOWL' ? '🎯 BOWL FIRST' : '');
+    }
+
+    // Match Toss card
+    const capA = state.captains.A?.name || '—';
+    const capB = state.captains.B?.name || '—';
+    if (!els.matchCoinElement) return;
+
+    els.matchTossCapA.textContent = capA;
+    els.matchTossCapB.textContent = capB;
+    els.matchTossTeamA.textContent = state.teamNames.A;
+    els.matchTossTeamB.textContent = state.teamNames.B;
+    els.matchCoinHeadInit.textContent = state.captains.A ? getInitials(capA) : 'A';
+    els.matchCoinHeadSub.textContent = state.teamNames.A;
+    els.matchCoinTailInit.textContent = state.captains.B ? getInitials(capB) : 'B';
+    els.matchCoinTailSub.textContent = state.teamNames.B;
+
+    const mt = state.matchToss || { winner: null, decision: null, rotation: 0 };
+    els.matchCoinElement.style.transform = `rotateY(${mt.rotation || 0}deg)`;
+    els.matchTossSideA.classList.toggle('winner', mt.winner === 'A');
+    els.matchTossSideB.classList.toggle('winner', mt.winner === 'B');
+
+    if (mt.winner) {
+      const isA = mt.winner === 'A';
+      const winTeam = isA ? state.teamNames.A : state.teamNames.B;
+      els.matchTossResult.classList.remove('hidden', 'volt', 'blaze');
+      els.matchTossResult.classList.add(isA ? 'volt' : 'blaze');
+      els.matchTossKicker.textContent = isA ? 'HEADS!' : 'TAILS!';
+      els.matchTossMain.textContent = mt.decision
+        ? `${winTeam} WON & CHOSE TO ${mt.decision} FIRST`
+        : `${winTeam} WON THE TOSS!`;
+
+      els.matchTossChoiceWrap.classList.remove('hidden');
+      els.matchTossChoiceLabel.textContent = `${winTeam} captain — choose first innings:`;
+      els.chooseBatBtn.classList.toggle('selected', mt.decision === 'BAT');
+      els.chooseBowlBtn.classList.toggle('selected', mt.decision === 'BOWL');
+      els.flipMatchTossLabel.textContent = 'Re-Flip Toss';
+    } else {
+      els.matchTossResult.classList.add('hidden');
+      els.matchTossChoiceWrap.classList.add('hidden');
+      els.flipMatchTossLabel.textContent = 'Flip Toss (Bat / Bowl)';
+    }
   }
 
   // ---------- Roster Actions ----------
@@ -1284,21 +1628,98 @@
     stepPull();
   }
 
+  // ---------- Match Toss: Bat / Bowl (NEVER alters current lineup) ----------
+  function flipMatchToss() {
+    if (isAnimating || IS_VIEWER || !state.captains.A || !state.captains.B) return;
+    isAnimating = true;
+
+    if (!state.matchToss) state.matchToss = { winner: null, decision: null, rotation: 0 };
+
+    els.flipMatchTossBtn.disabled = true;
+    els.matchTossResult.classList.add('hidden');
+    els.matchTossChoiceWrap.classList.add('hidden');
+    els.matchTossSideA.classList.remove('winner');
+    els.matchTossSideB.classList.remove('winner');
+
+    els.matchCoinWrapper.classList.remove('bouncing');
+    els.matchCoinShadow.classList.remove('shrinking');
+    void els.matchCoinWrapper.offsetWidth;
+
+    const winner = randomInt(2) === 0 ? 'A' : 'B';
+    const targetMod = winner === 'A' ? 0 : 180;
+    const currentMod = ((state.matchToss.rotation % 360) + 360) % 360;
+    const deltaMod = (targetMod - currentMod + 360) % 360;
+    const extraSpins = (5 + randomInt(3)) * 360;
+
+    state.matchToss.rotation += extraSpins + deltaMod;
+    els.matchCoinElement.style.transform = `rotateY(${state.matchToss.rotation}deg)`;
+    els.matchCoinWrapper.classList.add('bouncing');
+    els.matchCoinShadow.classList.add('shrinking');
+
+    sfx.coinFlip();
+
+    setTimeout(() => {
+      state.matchToss.winner = winner;
+      state.matchToss.decision = null; // let winner choose Bat or Bowl
+      els.flipMatchTossBtn.disabled = false;
+      isAnimating = false;
+
+      const winTheme = winner === 'A' ? 'volt' : 'blaze';
+      const winName = winner === 'A' ? state.teamNames.A : state.teamNames.B;
+      sfx.slam();
+      sfx.reveal(winner === 'A');
+      triggerFlash(winTheme);
+      triggerShockwave(winTheme);
+      triggerShake();
+      showHypeCallout(`${winName} WON TOSS!`, winTheme);
+      launchConfetti(75, winner === 'A' ? ['#b8ff2e', '#ffffff', '#ffd166'] : ['#ff4d6d', '#ffffff', '#ffd166']);
+      saveState({ type: 'match_toss_result', theme: winTheme, text: `${winName} WON TOSS!` });
+      renderSummary();
+    }, 2420);
+  }
+
+  function setMatchTossDecision(decision) {
+    if (IS_VIEWER || !state.matchToss?.winner) return;
+    state.matchToss.decision = decision; // 'BAT' | 'BOWL'
+    const winner = state.matchToss.winner;
+    const winTheme = winner === 'A' ? 'volt' : 'blaze';
+    const winName = winner === 'A' ? state.teamNames.A : state.teamNames.B;
+    sfx.lock();
+    triggerFlash(winTheme);
+    showHypeCallout(`${winName} CHOSE ${decision}!`, winTheme);
+    launchConfetti(60, winner === 'A' ? ['#b8ff2e', '#ffffff', '#ffd166'] : ['#ff4d6d', '#ffffff', '#ffd166']);
+    saveState({ type: 'match_toss_decision', theme: winTheme, text: `${winName} CHOSE ${decision}!` });
+    renderSummary();
+  }
+
   // ---------- Summary Copy ----------
   function copyLineups() {
+    const roleA = getTeamMatchRole('A');
+    const roleB = getTeamMatchRole('B');
+    const tagA = roleA ? ` (${roleA === 'BAT' ? '🏏 BAT FIRST' : '🎯 BOWL FIRST'})` : (state.firstTurn === 'A' ? ' (1st Pick)' : '');
+    const tagB = roleB ? ` (${roleB === 'BAT' ? '🏏 BAT FIRST' : '🎯 BOWL FIRST'})` : (state.firstTurn === 'B' ? ' (1st Pick)' : '');
+
     const lineA = [
-      `🟢 ${state.teamNames.A}${state.firstTurn === 'A' ? ' (1st Pick)' : ''}`,
+      `🟢 ${state.teamNames.A}${tagA}`,
       `👑 ${state.captains.A?.name || '—'} (C)`,
       ...state.teams.A.map((p, i) => `${i + 1}. ${p.name}`)
     ].join('\n');
 
     const lineB = [
-      `🔴 ${state.teamNames.B}${state.firstTurn === 'B' ? ' (1st Pick)' : ''}`,
+      `🔴 ${state.teamNames.B}${tagB}`,
       `👑 ${state.captains.B?.name || '—'} (C)`,
       ...state.teams.B.map((p, i) => `${i + 1}. ${p.name}`)
     ].join('\n');
 
-    const text = `⚡ BOX DRAFT SQUADS ⚡\n\n${lineA}\n\nVS\n\n${lineB}`;
+    let tossLine = '';
+    if (state.matchToss?.winner) {
+      const wName = state.matchToss.winner === 'A' ? state.teamNames.A : state.teamNames.B;
+      tossLine = state.matchToss.decision
+        ? `\n\n🪙 Toss: ${wName} won & chose to ${state.matchToss.decision} FIRST`
+        : `\n\n🪙 Toss: ${wName} won the toss`;
+    }
+
+    const text = `⚡ BOX DRAFT SQUADS ⚡\n\n${lineA}\n\nVS\n\n${lineB}${tossLine}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text)
         .then(() => showToast('Lineups copied! Paste into WhatsApp/Discord.'))
@@ -1444,8 +1865,12 @@
 
   // Summary events
   els.copyTeamsBtn.addEventListener('click', copyLineups);
+  els.flipMatchTossBtn?.addEventListener('click', flipMatchToss);
+  els.chooseBatBtn?.addEventListener('click', () => setMatchTossDecision('BAT'));
+  els.chooseBowlBtn?.addEventListener('click', () => setMatchTossDecision('BOWL'));
   els.reDraftSameCaptainsBtn.addEventListener('click', () => {
     state.firstTurn = null;
+    state.matchToss = { winner: null, decision: null, rotation: 0 };
     state.teams = { A: [], B: [] };
     state.pool = shuffle(
       state.players.filter((p) => p.id !== state.captains.A?.id && p.id !== state.captains.B?.id)
@@ -1457,6 +1882,7 @@
   els.newCaptainsSamePlayersBtn.addEventListener('click', () => {
     state.captains = { A: null, B: null };
     state.firstTurn = null;
+    state.matchToss = { winner: null, decision: null, rotation: 0 };
     state.teams = { A: [], B: [] };
     state.pool = [];
     state.pickIndex = 0;
@@ -1485,31 +1911,105 @@
     }
   });
 
+  // ---------- Box Lobby & Share Modal Actions ----------
+  function openBoxShareModal() {
+    if (IS_VIEWER) return;
+    if (!state.box?.code) {
+      goToStep('lobby');
+      return;
+    }
+    els.modalBoxCode.textContent = state.box.code;
+    els.modalViewerUrlInput.value = getViewerShareUrl(state.box.code);
+    updateHostWatcherUI();
+    els.boxShareModal.classList.remove('hidden');
+  }
+
+  function closeBoxShareModal() {
+    els.boxShareModal?.classList.add('hidden');
+  }
+
+  function createNewBox(nameRaw = '') {
+    const code = generateBoxCode();
+    const name = nameRaw.trim() || `BOX ${code}`;
+    autoDraftActive = false;
+    state = {
+      ...defaultState(),
+      soundEnabled: state.soundEnabled,
+      step: 'roster',
+      box: { code, name }
+    };
+    saveState();
+    render();
+    initHostPeer(code);
+    openBoxShareModal();
+    sfx.lock();
+    showToast(`Box ${code} created! Share the link with your viewers.`);
+  }
+
+  els.createBoxForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    createNewBox(els.boxNameInput.value);
+    els.boxNameInput.value = '';
+  });
+
+  els.resumeBoxBtn?.addEventListener('click', () => {
+    if (state.box?.code) goToStep('roster');
+  });
+
+  els.joinBoxForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = (els.joinBoxCodeInput.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 4) {
+      showToast('Please enter a valid Box Code!');
+      return;
+    }
+    window.location.href = getViewerShareUrl(code);
+  });
+
+  els.openBoxShareBtn?.addEventListener('click', openBoxShareModal);
+  els.switchBoxBtn?.addEventListener('click', () => {
+    if (!confirm('Create a new Box? Your current draft will be replaced.')) return;
+    destroyHostPeer();
+    state = { ...defaultState(), soundEnabled: state.soundEnabled, step: 'lobby' };
+    saveState();
+    render();
+  });
+
+  els.closeBoxShareBtn?.addEventListener('click', closeBoxShareModal);
+  els.modalStartDraftBtn?.addEventListener('click', closeBoxShareModal);
+  els.modalNewBoxBtn?.addEventListener('click', () => {
+    closeBoxShareModal();
+    goToStep('lobby');
+  });
+  els.boxShareModal?.addEventListener('click', (e) => {
+    if (e.target === els.boxShareModal) closeBoxShareModal();
+  });
+  els.modalCopyLinkBtn?.addEventListener('click', () => {
+    const url = els.modalViewerUrlInput.value;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url)
+        .then(() => showToast('Viewer link copied! Send it to friends.'))
+        .catch(() => fallbackCopy(url));
+    } else {
+      fallbackCopy(url);
+    }
+  });
+
   // Share Viewer Link button (Host mode)
   const copyViewerUrlBtn = document.getElementById('copyViewerUrlBtn');
   if (copyViewerUrlBtn) {
-    copyViewerUrlBtn.addEventListener('click', async () => {
-      let url = `${window.location.origin}/viewer`;
-      try {
-        const res = await fetch('/api/info', { cache: 'no-store' });
-        const info = await res.json();
-        if (info?.lanViewerUrl && window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost') {
-          url = info.lanViewerUrl;
-        } else if (info?.lanViewerUrl) {
-          url = info.lanViewerUrl;
-        }
-      } catch (_) {}
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url)
-          .then(() => showToast(`Viewer link copied: ${url}`))
-          .catch(() => fallbackCopy(url));
-      } else {
-        fallbackCopy(url);
-      }
+    copyViewerUrlBtn.addEventListener('click', () => {
+      openBoxShareModal();
     });
   }
 
   // Initial render + live sync
+  if (!IS_VIEWER && !state.box?.code && state.players.length === 0) {
+    state.step = 'lobby';
+  }
+  if (!IS_VIEWER && state.box?.code) {
+    initHostPeer(state.box.code);
+  }
   render();
   if (IS_VIEWER) {
     connectViewerStream();
