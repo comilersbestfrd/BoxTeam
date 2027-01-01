@@ -24,6 +24,7 @@
     soundEnabled: true,
     box: {                   // Private room for Netlify/P2P live viewer sync
       code: null,            // e.g. 'K7M4P9'
+      key: null,             // Secret Admin-generated viewer access key
       name: ''               // optional friendly name
     },
     players: [],             // Array of { id, name, color }
@@ -49,6 +50,7 @@
   // ---------- Live Viewer / Broadcast Mode (PeerJS + Local SSE) ----------
   const urlParams = new URLSearchParams(window.location.search);
   const URL_BOX_CODE = (urlParams.get('box') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const URL_BOX_KEY = (urlParams.get('key') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   const IS_VIEWER =
     /^\/(viewer|watch)\/?$/i.test(window.location.pathname) ||
     urlParams.get('mode') === 'viewer';
@@ -64,17 +66,26 @@
   let viewerConn = null;
   let viewerReconnectTimer = null;
 
-  function generateBoxCode() {
+  function generateCode(len = 6) {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let out = '';
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < len; i++) {
       out += chars[randomInt(chars.length)];
     }
     return out;
   }
 
-  function getViewerShareUrl(code = state.box?.code) {
+  function generateBoxCode() {
+    return generateCode(6);
+  }
+
+  function generateViewerKey() {
+    return generateCode(10);
+  }
+
+  function getViewerShareUrl(code = state.box?.code, key = state.box?.key) {
     const base = window.location.origin + window.location.pathname.replace(/\/(viewer|watch)\/?$/i, '/');
+    if (code && key) return `${base}?box=${encodeURIComponent(code)}&key=${encodeURIComponent(key)}&mode=viewer`;
     if (code) return `${base}?box=${encodeURIComponent(code)}&mode=viewer`;
     return `${base}viewer`;
   }
@@ -135,21 +146,48 @@
     });
 
     hostPeer.on('connection', (conn) => {
-      conn.on('open', () => {
-        hostConnections.add(conn);
-        updateHostWatcherUI();
-        // Send immediate snapshot so newly joined viewer sees exact current state
-        try {
-          conn.send({ state, fx: null });
-        } catch (_) {}
+      let authorized = false;
+      const authTimeout = setTimeout(() => {
+        if (!authorized) {
+          try {
+            conn.send({ error: 'ACCESS_DENIED', message: 'Valid viewer link required.' });
+            conn.close();
+          } catch (_) {}
+        }
+      }, 4500);
+
+      conn.on('data', (msg) => {
+        if (authorized) return;
+        if (msg && msg.type === 'auth' && state.box?.key && msg.key === state.box.key) {
+          authorized = true;
+          clearTimeout(authTimeout);
+          hostConnections.add(conn);
+          updateHostWatcherUI();
+          try {
+            conn.send({ state, fx: null });
+          } catch (_) {}
+        } else {
+          clearTimeout(authTimeout);
+          try {
+            conn.send({ error: 'ACCESS_DENIED', message: 'Invalid or expired viewer link.' });
+            conn.close();
+          } catch (_) {}
+        }
       });
+
       conn.on('close', () => {
-        hostConnections.delete(conn);
-        updateHostWatcherUI();
+        clearTimeout(authTimeout);
+        if (authorized) {
+          hostConnections.delete(conn);
+          updateHostWatcherUI();
+        }
       });
       conn.on('error', () => {
-        hostConnections.delete(conn);
-        updateHostWatcherUI();
+        clearTimeout(authTimeout);
+        if (authorized) {
+          hostConnections.delete(conn);
+          updateHostWatcherUI();
+        }
       });
     });
 
@@ -184,6 +222,12 @@
       text.textContent = label || (ok ? `LIVE • ${code}` : 'CONNECTING...');
     };
 
+    if (!URL_BOX_KEY) {
+      setConn(false, '🔒 KEY REQUIRED');
+      showToast('Private box! Open the exact viewer link shared by the admin.');
+      return;
+    }
+
     if (typeof window.Peer !== 'function') {
       setConn(false, 'LOADING...');
       setTimeout(() => connectViewerPeer(code), 350);
@@ -196,18 +240,27 @@
       viewerPeer = null;
     }
 
-    setConn(false, `JOINING ${code}...`);
+    let accessDenied = false;
+    setConn(false, `VERIFYING ${code}...`);
     viewerPeer = new window.Peer();
 
     viewerPeer.on('open', () => {
       viewerConn = viewerPeer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
 
       viewerConn.on('open', () => {
-        setConn(true, `LIVE • ${code}`);
-        showToast(`Connected to Box ${code} (View Only)!`);
+        try {
+          viewerConn.send({ type: 'auth', key: URL_BOX_KEY });
+        } catch (_) {}
       });
 
       viewerConn.on('data', (payload) => {
+        if (payload && payload.error === 'ACCESS_DENIED') {
+          accessDenied = true;
+          clearTimeout(viewerReconnectTimer);
+          setConn(false, '🔒 ACCESS DENIED');
+          showToast(payload.message || 'Invalid or expired viewer link.');
+          return;
+        }
         setConn(true, `LIVE • ${code}`);
         if (payload?.fx?.id && lastFxId === null && !state.players?.length) {
           lastFxId = payload.fx.id;
@@ -216,16 +269,19 @@
       });
 
       viewerConn.on('close', () => {
+        if (accessDenied) return;
         setConn(false, 'RECONNECTING...');
         viewerReconnectTimer = setTimeout(() => connectViewerPeer(code), 2500);
       });
 
       viewerConn.on('error', () => {
+        if (accessDenied) return;
         setConn(false, 'WAITING HOST...');
       });
     });
 
     viewerPeer.on('error', () => {
+      if (accessDenied) return;
       setConn(false, 'WAITING HOST...');
       viewerReconnectTimer = setTimeout(() => connectViewerPeer(code), 3500);
     });
@@ -816,6 +872,7 @@
     resumeBoxCode: document.getElementById('resumeBoxCode'),
     joinBoxForm: document.getElementById('joinBoxForm'),
     joinBoxCodeInput: document.getElementById('joinBoxCodeInput'),
+    joinBoxKeyInput: document.getElementById('joinBoxKeyInput'),
     activeBoxStrip: document.getElementById('activeBoxStrip'),
     activeBoxNameLabel: document.getElementById('activeBoxNameLabel'),
     activeBoxCodeLabel: document.getElementById('activeBoxCodeLabel'),
@@ -825,6 +882,8 @@
     boxShareModal: document.getElementById('boxShareModal'),
     closeBoxShareBtn: document.getElementById('closeBoxShareBtn'),
     modalBoxCode: document.getElementById('modalBoxCode'),
+    modalBoxKey: document.getElementById('modalBoxKey'),
+    regenViewerKeyBtn: document.getElementById('regenViewerKeyBtn'),
     hostPeerStatus: document.getElementById('hostPeerStatus'),
     modalViewerUrlInput: document.getElementById('modalViewerUrlInput'),
     modalCopyLinkBtn: document.getElementById('modalCopyLinkBtn'),
@@ -1047,7 +1106,8 @@
     }
     if (els.modalBoxCode && hasBox) {
       els.modalBoxCode.textContent = state.box.code;
-      els.modalViewerUrlInput.value = getViewerShareUrl(state.box.code);
+      if (els.modalBoxKey) els.modalBoxKey.textContent = state.box.key || '--------';
+      els.modalViewerUrlInput.value = getViewerShareUrl(state.box.code, state.box.key);
     }
     updateHostWatcherUI();
 
@@ -1912,14 +1972,23 @@
   });
 
   // ---------- Box Lobby & Share Modal Actions ----------
+  function ensureBoxKey() {
+    if (state.box?.code && !state.box.key) {
+      state.box.key = generateViewerKey();
+      saveState();
+    }
+  }
+
   function openBoxShareModal() {
     if (IS_VIEWER) return;
     if (!state.box?.code) {
       goToStep('lobby');
       return;
     }
+    ensureBoxKey();
     els.modalBoxCode.textContent = state.box.code;
-    els.modalViewerUrlInput.value = getViewerShareUrl(state.box.code);
+    if (els.modalBoxKey) els.modalBoxKey.textContent = state.box.key;
+    els.modalViewerUrlInput.value = getViewerShareUrl(state.box.code, state.box.key);
     updateHostWatcherUI();
     els.boxShareModal.classList.remove('hidden');
   }
@@ -1930,21 +1999,39 @@
 
   function createNewBox(nameRaw = '') {
     const code = generateBoxCode();
+    const key = generateViewerKey();
     const name = nameRaw.trim() || `BOX ${code}`;
     autoDraftActive = false;
     state = {
       ...defaultState(),
       soundEnabled: state.soundEnabled,
       step: 'roster',
-      box: { code, name }
+      box: { code, key, name }
     };
     saveState();
     render();
     initHostPeer(code);
     openBoxShareModal();
     sfx.lock();
-    showToast(`Box ${code} created! Share the link with your viewers.`);
+    showToast(`Private Box ${code} created! Share the link with approved viewers.`);
   }
+
+  els.regenViewerKeyBtn?.addEventListener('click', () => {
+    if (IS_VIEWER || !state.box?.code) return;
+    state.box.key = generateViewerKey();
+    // Disconnect old viewers immediately
+    hostConnections.forEach((conn) => {
+      try {
+        conn.send({ error: 'ACCESS_DENIED', message: 'Admin generated a new viewer link.' });
+        conn.close();
+      } catch (_) {}
+    });
+    hostConnections.clear();
+    saveState();
+    render();
+    updateHostWatcherUI();
+    showToast('New secret viewer link generated! Old links are revoked.');
+  });
 
   els.createBoxForm?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1958,12 +2045,26 @@
 
   els.joinBoxForm?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const code = (els.joinBoxCodeInput.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length < 4) {
-      showToast('Please enter a valid Box Code!');
+    const raw = (els.joinBoxCodeInput.value || '').trim();
+    let code = '';
+    let key = (els.joinBoxKeyInput?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+    // Allow pasting full viewer URL
+    if (/^https?:\/\//i.test(raw) || raw.includes('box=')) {
+      try {
+        const u = new URL(raw.startsWith('http') ? raw : `${window.location.origin}/${raw.replace(/^\//, '')}`);
+        code = (u.searchParams.get('box') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (!key) key = (u.searchParams.get('key') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      } catch (_) {}
+    } else {
+      code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    }
+
+    if (code.length < 4 || key.length < 4) {
+      showToast('Paste the full Viewer Link or enter both Box Code & Access Key!');
       return;
     }
-    window.location.href = getViewerShareUrl(code);
+    window.location.href = getViewerShareUrl(code, key);
   });
 
   els.openBoxShareBtn?.addEventListener('click', openBoxShareModal);
@@ -2008,6 +2109,7 @@
     state.step = 'lobby';
   }
   if (!IS_VIEWER && state.box?.code) {
+    ensureBoxKey();
     initHostPeer(state.box.code);
   }
   render();

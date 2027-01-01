@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body data-mood="neutral">
@@ -151,20 +151,28 @@
 
           <!-- Join Box (Viewer) -->
           <article class="lobby-card panel lobby-card-viewer">
-            <span class="lobby-pill pill-gold">VIEWER • READ ONLY</span>
-            <h2 class="lobby-card-title">Watch a Live Box</h2>
-            <p class="lobby-card-desc">Have a Box Code from your host? Enter it below to watch captains, coin flip, and picks live.</p>
+            <span class="lobby-pill pill-gold">VIEWER • INVITE ONLY</span>
+            <h2 class="lobby-card-title">Watch a Private Box</h2>
+            <p class="lobby-card-desc">Only viewers with the <strong>Admin’s shared link</strong> can watch live. Paste the full link or enter the Box Code + Access Key.</p>
             <form id="joinBoxForm" class="lobby-form" autocomplete="off">
               <input
                 type="text"
                 id="joinBoxCodeInput"
                 class="player-input box-code-input"
-                placeholder="Enter Box Code (e.g. K7M4P9)"
-                maxlength="12"
-                aria-label="Box code"
+                placeholder="Box Code or paste Viewer Link"
+                maxlength="220"
+                aria-label="Box code or viewer link"
+              />
+              <input
+                type="text"
+                id="joinBoxKeyInput"
+                class="player-input box-code-input"
+                placeholder="Access Key (if entering code)"
+                maxlength="24"
+                aria-label="Viewer access key"
               />
               <button type="submit" class="btn btn-gold btn-lg lobby-btn">
-                <span>👁 Watch Live</span>
+                <span>🔒 Unlock & Watch Live</span>
               </button>
             </form>
           </article>
@@ -691,8 +699,9 @@
       </p>
 
       <div class="box-code-display">
-        <span class="box-code-kicker">BOX CODE</span>
+        <span class="box-code-kicker">PRIVATE BOX CODE & KEY</span>
         <span class="box-code-big" id="modalBoxCode">------</span>
+        <span class="box-key-pill">KEY: <strong id="modalBoxKey">--------</strong></span>
         <span class="box-conn-status" id="hostPeerStatus">● Connecting live room...</span>
       </div>
 
@@ -702,8 +711,8 @@
       </div>
 
       <div class="modal-footer-meta">
-        <span><strong id="modalWatchersCount">0</strong> viewer(s) connected</span>
-        <span class="text-gold">🔒 Only host can edit</span>
+        <span><strong id="modalWatchersCount">0</strong> authorized viewer(s)</span>
+        <button type="button" class="chip-btn chip-btn-ghost" id="regenViewerKeyBtn" title="Invalidate old viewer links and create a new secret key">↻ New Link Key</button>
       </div>
 
       <p class="modal-note">
@@ -717,6 +726,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

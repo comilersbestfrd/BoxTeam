@@ -3155,3 +3155,222 @@ body.viewer-mode #copyViewerUrlBtn {
     flex-direction: column;
   }
 }
+
+/* =========================================================
+   GLOBAL RESPONSIVE & MOBILE POLISH PASS
+========================================================= */
+.box-key-pill {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 209, 102, 0.1);
+  border: 1px solid rgba(255, 209, 102, 0.35);
+}
+
+.box-key-pill strong {
+  color: var(--gold);
+}
+
+html,
+body,
+.app-shell {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+img,
+svg,
+canvas {
+  max-width: 100%;
+}
+
+@media (max-width: 980px) {
+  .topbar-inner {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .main-stage {
+    padding: 26px 16px 56px;
+  }
+
+  .lobby-grid {
+    max-width: 640px;
+  }
+}
+
+@media (max-width: 640px) {
+  .brand-text {
+    font-size: 1rem;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+
+  #viewerLinkBtnLabel {
+    display: none;
+  }
+
+  .share-viewer-btn {
+    padding: 0 9px;
+  }
+
+  .hero-title {
+    font-size: clamp(1.9rem, 9vw, 2.5rem);
+  }
+
+  .section-title {
+    font-size: clamp(1.6rem, 7.5vw, 2.2rem);
+  }
+
+  .hero-subtitle,
+  .section-sub {
+    font-size: 0.92rem;
+  }
+
+  .lobby-card {
+    padding: 22px 18px;
+  }
+
+  .lobby-card-title {
+    font-size: 1.4rem;
+  }
+
+  .active-box-strip {
+    border-radius: var(--radius-md);
+    padding: 12px;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .active-box-meta {
+    justify-content: center;
+    flex-wrap: wrap;
+    padding-left: 0;
+  }
+
+  .active-box-actions {
+    justify-content: center;
+  }
+
+  .roster-card,
+  .draft-center,
+  .team-column,
+  .summary-card,
+  .match-toss-card,
+  .modal-card {
+    padding: 18px 14px;
+    border-radius: 18px;
+  }
+
+  .player-grid {
+    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .player-chip {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .player-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 0.7rem;
+  }
+
+  .draft-top-banner {
+    padding: 14px 16px;
+  }
+
+  .turn-team-name {
+    font-size: 1.35rem;
+  }
+
+  .turn-right {
+    width: 100%;
+  }
+
+  .stat-box {
+    flex: 1;
+    padding: 8px 10px;
+  }
+
+  .stage-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .stage-actions .btn {
+    width: 100%;
+  }
+
+  .toss-choice-btns {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .toss-choice-btns .btn {
+    width: 100%;
+  }
+
+  .modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .modal-actions .btn {
+    width: 100%;
+  }
+
+  .modal-footer-meta {
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .box-code-big {
+    font-size: 1.75rem;
+  }
+
+  .step-pill {
+    padding: 0 7px;
+    height: 28px;
+  }
+
+  .step-label {
+    font-size: 0.7rem;
+  }
+}
+
+@media (max-width: 400px) {
+  .player-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .captain-card {
+    padding: 24px 16px 20px;
+  }
+
+  .avatar-ring {
+    width: 78px;
+    height: 78px;
+    font-size: 1.85rem;
+  }
+
+  .coin-wrapper {
+    width: 152px;
+    height: 152px;
+  }
+
+  .coin-face-init {
+    font-size: 2.5rem;
+  }
+}
