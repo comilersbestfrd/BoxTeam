@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BOX DRAFT — Random Captain & Coin Flip Arena</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=6" />
+</head>
+<body data-mood="neutral">
+  <!-- Kinetic cyber-stadium ambient backdrop -->
+  <canvas id="ambientCanvas" aria-hidden="true"></canvas>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-perspective-floor" aria-hidden="true"></div>
+  <div class="bg-beam bg-beam-left" aria-hidden="true"></div>
+  <div class="bg-beam bg-beam-right" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-volt" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-blaze" aria-hidden="true"></div>
+  <div class="bg-scanlines" aria-hidden="true"></div>
+
+  <!-- Impact FX layers -->
+  <div id="screenFlash" class="screen-flash" aria-hidden="true"></div>
+  <div id="shockwaveLayer" class="shockwave-layer" aria-hidden="true"></div>
+  <div id="hypeCallout" class="hype-callout" aria-hidden="true"></div>
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button type="button" class="brand" id="brandHomeBtn" title="Go to Roster">
+          <span class="brand-mark">
+            <svg viewBox="0 0 28 28" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="22" height="22" rx="6"></rect>
+              <path d="M9 14l3.5 3.5L19 10.5"></path>
+            </svg>
+          </span>
+          <span class="brand-text">BOX<span class="accent-volt">DRAFT</span></span>
+        </button>
+
+        <!-- Stepper -->
+        <nav class="stepper" aria-label="Draft steps">
+          <button type="button" class="step-pill active" data-step="roster">
+            <span class="step-num">1</span>
+            <span class="step-label">Roster</span>
+          </button>
+          <button type="button" class="step-pill" data-step="captains" disabled>
+            <span class="step-num">2</span>
+            <span class="step-label">Captains</span>
+          </button>
+          <button type="button" class="step-pill" data-step="coin" disabled>
+            <span class="step-num">3</span>
+            <span class="step-label">Coin Flip</span>
+          </button>
+          <button type="button" class="step-pill" data-step="draft" disabled>
+            <span class="step-num">4</span>
+            <span class="step-label">Draft</span>
+          </button>
+          <button type="button" class="step-pill" data-step="summary" disabled>
+            <span class="step-num">5</span>
+            <span class="step-label">Squads</span>
+          </button>
+        </nav>
+
+        <!-- Header Controls -->
+        <div class="topbar-actions">
+          <span class="viewer-live-badge hidden" id="viewerLiveBadge" title="Watching host draft live">
+            <span class="viewer-live-dot"></span>
+            <span id="viewerLiveText">LIVE VIEWER</span>
+          </span>
+          <button type="button" class="chip-btn share-viewer-btn" id="copyViewerUrlBtn" title="Copy live Viewer URL">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <span>Viewer Link</span>
+          </button>
+          <button type="button" class="icon-btn" id="soundToggleBtn" aria-label="Toggle sound effects" title="Toggle sound">
+            <svg id="soundOnIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="soundOffIcon" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn icon-btn-danger" id="resetAllBtn" aria-label="Reset everything" title="Reset all data">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+              <path d="M3 3v5h5"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Stage -->
+    <main class="main-stage">
+
+      <!-- =====================================
+           STAGE 1: ROSTER / ADD PLAYERS
+      ====================================== -->
+      <section id="view-roster" class="view active" aria-labelledby="rosterHeading">
+        <div class="hero-header">
+          <div class="eyebrow">
+            <span class="pulse-dot"></span>
+            <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>LIVE TURF DRAFT ENGINE</span>
+          </div>
+          <h1 id="rosterHeading" class="hero-title">
+            Add Your Squad.<br />
+            <span class="gradient-text">Let Chaos Decide.</span>
+          </h1>
+          <p class="hero-subtitle">
+            Drop player names below. We’ll randomly crown <strong>2 captains</strong>, flip a 3D coin for first turn, and pull <strong>mystery players</strong> straight onto each team.
+          </p>
+        </div>
+
+        <div class="roster-card panel">
+          <form id="addPlayerForm" class="add-form" autocomplete="off">
+            <div class="input-wrap">
+              <input
+                type="text"
+                id="playerInput"
+                class="player-input"
+                placeholder="Type a player name (or paste comma-separated list)..."
+                maxlength="240"
+                aria-label="Player name"
+              />
+              <button type="submit" class="btn btn-volt">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Add</span>
+              </button>
+            </div>
+          </form>
+
+          <div class="roster-toolbar">
+            <div class="roster-meta">
+              <span class="count-badge"><span id="playerCount">0</span> PLAYERS</span>
+              <span class="hint-text" id="rosterHint">Add at least 4 players to start</span>
+            </div>
+            <div class="quick-actions">
+              <button type="button" class="chip-btn" id="loadSampleBtn">+ Demo 10</button>
+              <button type="button" class="chip-btn" id="bulkPasteBtn">Bulk Paste</button>
+              <button type="button" class="chip-btn chip-btn-ghost hidden" id="clearPlayersBtn">Clear All</button>
+            </div>
+          </div>
+
+          <div id="playerGrid" class="player-grid" aria-live="polite">
+            <div class="empty-state" id="rosterEmptyState">
+              <div class="empty-icon">⚡</div>
+              <p class="empty-title">The box is empty</p>
+              <p class="empty-sub">Add players one by one, paste a list, or hit <strong>+ Demo 10</strong> to feel the madness instantly.</p>
+            </div>
+          </div>
+
+          <div class="roster-footer">
+            <div class="draft-mode-switch">
+              <span class="mode-label">Order:</span>
+              <button type="button" class="mode-pill active" data-draft-mode="standard" title="A, B, A, B...">Alternating</button>
+              <button type="button" class="mode-pill" data-draft-mode="snake" title="A, B, B, A...">Snake</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-lg" id="goToCaptainsBtn" disabled>
+              <span>Lock Roster & Pick Captains</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================
+           STAGE 2: RANDOM CAPTAIN REVEAL
+      ====================================== -->
+      <section id="view-captains" class="view" aria-labelledby="captainsHeading">
+        <div class="section-header">
+          <div class="eyebrow"><span class="pulse-dot dot-gold"></span><span>CAPTAIN ROULETTE</span></div>
+          <h2 id="captainsHeading" class="section-title">Who Runs The Box?</h2>
+          <p class="section-sub">Hit spin to randomly crown 2 captains from your <strong id="captainPoolTotal">0</strong> players. Click any team name to rename it.</p>
+        </div>
+
+        <div class="captains-arena">
+          <!-- Team A Captain Card -->
+          <article class="captain-card tilt-card team-volt" id="captainCardA">
+            <div class="card-holo" aria-hidden="true"></div>
+            <div class="lock-stamp" aria-hidden="true">LOCKED</div>
+            <div class="card-badge">CAPTAIN 01</div>
+            <div class="avatar-ring avatar-volt" id="captainAvatarA">?</div>
+            <div class="captain-name-slot" id="captainNameA">Waiting...</div>
+            <input
+              type="text"
+              class="team-name-input"
+              id="teamNameInputA"
+              value="TEAM VOLT"
+              maxlength="20"
+              aria-label="Team 1 name"
+            />
+            <span class="team-tag">SIDE • HEADS</span>
+          </article>
+
+          <!-- VS Emblem -->
+          <div class="vs-center">
+            <div class="vs-orb" id="vsOrb">
+              <span class="vs-orbit vs-orbit-1" aria-hidden="true"></span>
+              <span class="vs-orbit vs-orbit-2" aria-hidden="true"></span>
+              <span class="vs-text">VS</span>
+            </div>
+          </div>
+
+          <!-- Team B Captain Card -->
+          <article class="captain-card tilt-card team-blaze" id="captainCardB">
+            <div class="card-holo" aria-hidden="true"></div>
+            <div class="lock-stamp" aria-hidden="true">LOCKED</div>
+            <div class="card-badge">CAPTAIN 02</div>
+            <div class="avatar-ring avatar-blaze" id="captainAvatarB">?</div>
+            <div class="captain-name-slot" id="captainNameB">Waiting...</div>
+            <input
+              type="text"
+              class="team-name-input"
+              id="teamNameInputB"
+              value="TEAM BLAZE"
+              maxlength="20"
+              aria-label="Team 2 name"
+            />
+            <span class="team-tag">SIDE • TAILS</span>
+          </article>
+        </div>
+
+        <div class="stage-actions">
+          <button type="button" class="btn btn-volt btn-lg" id="spinCaptainsBtn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            <span id="spinCaptainsLabel">Generate 2 Captains</span>
+          </button>
+
+          <button type="button" class="btn btn-primary btn-lg hidden" id="goToCoinBtn">
+            <span>Proceed to Coin Flip</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+          </button>
+        </div>
+
+        <div class="mini-pool-wrap">
+          <span class="mini-pool-label">Eligible Players</span>
+          <div class="mini-pool-chips" id="captainCandidateChips"></div>
+        </div>
+      </section>
+
+      <!-- =====================================
+           STAGE 3: 3D COIN FLIP
+      ====================================== -->
+      <section id="view-coin" class="view" aria-labelledby="coinHeading">
+        <div class="section-header">
+          <div class="eyebrow"><span class="pulse-dot dot-gold"></span><span>THE TOSS</span></div>
+          <h2 id="coinHeading" class="section-title">Flip For First Pick</h2>
+          <p class="section-sub">Heads gives <strong class="accent-volt" id="coinTeamALabel">TEAM VOLT</strong> the first mystery pull. Tails goes to <strong class="accent-blaze" id="coinTeamBLabel">TEAM BLAZE</strong>.</p>
+        </div>
+
+        <div class="coin-arena">
+          <div class="coin-side-info team-volt" id="coinSideA">
+            <span class="side-pill">HEADS</span>
+            <span class="side-captain" id="coinCaptainA">—</span>
+            <span class="side-team" id="coinTeamNameA">TEAM VOLT</span>
+          </div>
+
+          <div class="coin-stage">
+            <div class="coin-halo" aria-hidden="true"></div>
+            <div class="coin-wrapper" id="coinWrapper">
+              <div class="coin" id="coinElement">
+                <div class="coin-face coin-heads">
+                  <div class="coin-glare" aria-hidden="true"></div>
+                  <div class="coin-inner-ring">
+                    <span class="coin-face-label">HEADS</span>
+                    <span class="coin-face-init" id="coinHeadInit">A</span>
+                    <span class="coin-face-sub" id="coinHeadSub">VOLT</span>
+                  </div>
+                </div>
+                <div class="coin-face coin-tails">
+                  <div class="coin-glare" aria-hidden="true"></div>
+                  <div class="coin-inner-ring">
+                    <span class="coin-face-label">TAILS</span>
+                    <span class="coin-face-init" id="coinTailInit">B</span>
+                    <span class="coin-face-sub" id="coinTailSub">BLAZE</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="coin-shadow" id="coinShadow"></div>
+          </div>
+
+          <div class="coin-side-info team-blaze" id="coinSideB">
+            <span class="side-pill">TAILS</span>
+            <span class="side-captain" id="coinCaptainB">—</span>
+            <span class="side-team" id="coinTeamNameB">TEAM BLAZE</span>
+          </div>
+        </div>
+
+        <div id="coinResultBanner" class="coin-result-banner hidden" role="status" aria-live="polite">
+          <span class="result-kicker" id="coinResultKicker">HEADS!</span>
+          <span class="result-main" id="coinResultMain">TEAM VOLT PICKS FIRST</span>
+        </div>
+
+        <div class="stage-actions">
+          <button type="button" class="btn btn-gold btn-lg" id="flipCoinBtn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 7v10M9.5 9.5h5M9.5 14.5h5"></path>
+            </svg>
+            <span id="flipCoinLabel">Flip The Coin</span>
+          </button>
+
+          <button type="button" class="btn btn-primary btn-lg hidden" id="goToDraftBtn">
+            <span>Enter Crazy Draft</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- =====================================
+           STAGE 4: CRAZY RANDOM DRAFT
+      ====================================== -->
+      <section id="view-draft" class="view" aria-labelledby="draftHeading">
+        <div class="draft-top-banner" id="turnBanner">
+          <div class="turn-left">
+            <span class="turn-label">CURRENT TURN</span>
+            <div class="turn-team-row">
+              <span class="turn-dot" id="turnDot"></span>
+              <h2 id="draftHeading" class="turn-team-name">TEAM VOLT</h2>
+            </div>
+            <span class="turn-captain-sub" id="turnCaptainSub">Captain picks a random mystery player</span>
+          </div>
+          <div class="turn-right">
+            <div class="stat-box">
+              <span class="stat-val" id="draftPickCounter">1 / 8</span>
+              <span class="stat-key">PICK</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-val" id="draftModeBadge">ALT</span>
+              <span class="stat-key">MODE</span>
+            </div>
+          </div>
+          <div class="draft-progress-track" aria-hidden="true">
+            <div class="draft-progress-fill" id="draftProgressFill"></div>
+          </div>
+        </div>
+
+        <div class="draft-layout">
+          <!-- Team A Roster Column -->
+          <aside class="team-column panel team-col-volt" id="draftColA">
+            <div class="team-col-header">
+              <div>
+                <span class="team-col-name" id="draftTeamNameA">TEAM VOLT</span>
+                <span class="team-col-cap" id="draftCapNameA">C: —</span>
+              </div>
+              <span class="team-col-count" id="draftCountA">1</span>
+            </div>
+            <ul class="team-roster-list" id="draftListA"></ul>
+          </aside>
+
+          <!-- Center Mystery Pull Chamber -->
+          <div class="draft-center panel">
+            <div class="chamber-top">
+              <span class="chamber-label">MYSTERY PLAYER DROP</span>
+              <span class="pool-left-pill"><span id="poolLeftCount">0</span> LEFT</span>
+            </div>
+
+            <div class="mystery-slot tilt-card" id="mysterySlot">
+              <div class="mystery-scanline" aria-hidden="true"></div>
+              <div class="mystery-ring mystery-ring-outer" id="mysteryRing" aria-hidden="true"></div>
+              <div class="mystery-ring mystery-ring-inner" aria-hidden="true"></div>
+              <div class="mystery-avatar" id="mysteryAvatar">?</div>
+              <div class="mystery-name" id="mysteryName">READY TO PULL</div>
+              <div class="mystery-sub" id="mysterySub">Press button or hit Spacebar</div>
+            </div>
+
+            <div class="draft-controls">
+              <button type="button" class="btn btn-volt btn-xl" id="pullRandomBtn">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
+                </svg>
+                <span id="pullBtnLabel">Pull Random Player</span>
+              </button>
+              <button type="button" class="chip-btn" id="autoDraftBtn">Auto-Draft Rest</button>
+            </div>
+
+            <div class="remaining-pool">
+              <span class="mini-pool-label">Still Waiting In The Box</span>
+              <div class="pool-chips" id="remainingPoolChips"></div>
+            </div>
+          </div>
+
+          <!-- Team B Roster Column -->
+          <aside class="team-column panel team-col-blaze" id="draftColB">
+            <div class="team-col-header">
+              <div>
+                <span class="team-col-name" id="draftTeamNameB">TEAM BLAZE</span>
+                <span class="team-col-cap" id="draftCapNameB">C: —</span>
+              </div>
+              <span class="team-col-count" id="draftCountB">1</span>
+            </div>
+            <ul class="team-roster-list" id="draftListB"></ul>
+          </aside>
+        </div>
+      </section>
+
+      <!-- =====================================
+           STAGE 5: FINAL SQUADS SUMMARY
+      ====================================== -->
+      <section id="view-summary" class="view" aria-labelledby="summaryHeading">
+        <div class="section-header">
+          <div class="eyebrow"><span class="pulse-dot"></span><span>DRAFT COMPLETE</span></div>
+          <h2 id="summaryHeading" class="section-title">The Box Is Set. Game On!</h2>
+          <p class="section-sub">Both squads are locked and loaded. Share the lineups with your group or run a crazy rematch.</p>
+        </div>
+
+        <div class="summary-grid">
+          <article class="summary-card tilt-card panel team-col-volt">
+            <div class="card-holo" aria-hidden="true"></div>
+            <div class="summary-card-head">
+              <div>
+                <span class="summary-tag tag-volt">FIRST PICK? <span id="sumFirstA">NO</span></span>
+                <h3 class="summary-team-name" id="sumTeamNameA">TEAM VOLT</h3>
+              </div>
+              <div class="summary-total" id="sumCountA">5</div>
+            </div>
+            <ul class="summary-roster" id="sumListA"></ul>
+          </article>
+
+          <div class="summary-vs">
+            <span class="vs-orbit vs-orbit-1" aria-hidden="true"></span>
+            <span class="vs-text">VS</span>
+          </div>
+
+          <article class="summary-card tilt-card panel team-col-blaze">
+            <div class="card-holo" aria-hidden="true"></div>
+            <div class="summary-card-head">
+              <div>
+                <span class="summary-tag tag-blaze">FIRST PICK? <span id="sumFirstB">NO</span></span>
+                <h3 class="summary-team-name" id="sumTeamNameB">TEAM BLAZE</h3>
+              </div>
+              <div class="summary-total" id="sumCountB">5</div>
+            </div>
+            <ul class="summary-roster" id="sumListB"></ul>
+          </article>
+        </div>
+
+        <div class="stage-actions summary-actions">
+          <button type="button" class="btn btn-volt btn-lg" id="copyTeamsBtn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span>Copy Lineups</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-lg" id="reDraftSameCaptainsBtn">Re-Flip & Redraft</button>
+          <button type="button" class="btn btn-ghost btn-lg" id="newCaptainsSamePlayersBtn">New Random Captains</button>
+          <button type="button" class="btn btn-ghost btn-lg" id="editRosterBtn">Edit Players</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom kinetic ticker -->
+    <footer class="ticker" aria-hidden="true">
+      <div class="ticker-track">
+        <span>⚡ RANDOM CAPTAINS</span>
+        <span>•</span>
+        <span>🪙 3D COIN FLIP</span>
+        <span>•</span>
+        <span>🎲 MYSTERY PLAYER PULLS</span>
+        <span>•</span>
+        <span>🔥 ZERO BIAS PURE CHAOS</span>
+        <span>•</span>
+        <span>⚡ RANDOM CAPTAINS</span>
+        <span>•</span>
+        <span>🪙 3D COIN FLIP</span>
+        <span>•</span>
+        <span>🎲 MYSTERY PLAYER PULLS</span>
+        <span>•</span>
+        <span>🔥 ZERO BIAS PURE CHAOS</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Bulk Paste Modal -->
+  <div id="bulkModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bulkModalTitle">
+    <div class="modal-card panel">
+      <div class="modal-head">
+        <h3 id="bulkModalTitle">Bulk Add Players</h3>
+        <button type="button" class="icon-btn" id="closeBulkModalBtn" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-sub">Paste names separated by new lines or commas (WhatsApp list style works great!).</p>
+      <textarea id="bulkTextarea" class="bulk-textarea" rows="7" placeholder="Aarav&#10;Rohan&#10;Kabir, Vivaan&#10;Zain"></textarea>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="cancelBulkBtn">Cancel</button>
+        <button type="button" class="btn btn-volt" id="confirmBulkBtn">Add All Players</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=6"></script>
+</body>
+</html>
